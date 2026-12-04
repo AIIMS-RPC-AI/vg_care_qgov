@@ -59,11 +59,23 @@ class QGovPermissions(enum.Enum):
         PermissionContext.QUESTIONNAIRE,
         [ADMIN_ROLE, FACILITY_ADMIN_ROLE, FORM_PUBLISHER_ROLE, FACULTY_ROLE],
     )
+    # Personal forms (auth_context "user") are outside governance (POLICY.md): only their
+    # creator edits them. Core lets only Admin and Facility Admin make them.
+    vg_can_write_personal_questionnaire = Permission(
+        "Can Write Personal Questionnaires",
+        "Create and edit one's own questionnaires in a facility",
+        PermissionContext.QUESTIONNAIRE,
+        [ADMIN_ROLE, FACILITY_ADMIN_ROLE, DOCTOR_ROLE, FACULTY_ROLE],
+    )
 
 
 EDIT = QGovPermissions.can_edit_questionnaire_draft.name
 PUBLISH = QGovPermissions.can_publish_questionnaire.name
 READ = QuestionnairePermissions.can_read_questionnaire.name
+PERSONAL = (
+    QGovPermissions.vg_can_write_personal_questionnaire.name,
+    QuestionnairePermissions.can_write_questionnaire.name,
+)
 # Roles that already held core's write permission keep passing core's write check; the
 # guard still stops them from publishing.
 WRITE = (EDIT, PUBLISH, QuestionnairePermissions.can_write_questionnaire.name)
@@ -112,6 +124,15 @@ class QGovAccess(QuestionnaireAccess):
             facility=facility_organization.facility,
             orgs=[*facility_organization.parent_cache, facility_organization.id],
         )
+
+    def can_access_user_questionnaire_in_faciltiy(self, user, facility, read_only):
+        """Personal forms: a membership anywhere in the facility with the personal-form
+        permission. Core still lets only the creator change one."""
+        if read_only:
+            return super().can_access_user_questionnaire_in_faciltiy(
+                user, facility, read_only
+            )
+        return self._holds_any(user, PERSONAL, facility=facility)
 
     def can_publish_questionnaire(self, user, questionnaire):
         """Publisher for this questionnaire's owner: its department chain, or the facility root."""

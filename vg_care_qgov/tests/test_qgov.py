@@ -204,9 +204,9 @@ class QGovTests(CareAPITestBase):
             "vg_care_qgov-questionnaire-capabilities", kwargs={"external_id": qid}
         )
         for user, expected in (
-            (self.editor, {"can_edit": True, "can_publish": False}),
-            (self.publisher, {"can_edit": True, "can_publish": True}),
-            (self.admin, {"can_edit": True, "can_publish": True}),
+            (self.editor, {"governed": True, "can_edit": True, "can_publish": False}),
+            (self.publisher, {"governed": True, "can_edit": True, "can_publish": True}),
+            (self.admin, {"governed": True, "can_edit": True, "can_publish": True}),
         ):
             self.as_(user)
             self.assertEqual(self.client.get(url).json(), expected)
@@ -442,3 +442,52 @@ class QGovTests(CareAPITestBase):
         with self.captureOnCommitCallbacks(execute=True):
             res = self.set_links(editor, form, [self.dept])
         self.assertEqual(res.status_code, 200, res.content)
+
+    # ---- personal forms -----------------------------------------------------------
+
+    def test_doctor_builds_a_personal_form_only_they_can_change(self):
+        personal = "vg_can_write_personal_questionnaire"
+        doctor = self.member("doc", self.dept, [personal, "can_read_questionnaire"])
+        other = self.member("doc2", self.other_dept, [personal])
+
+        def body(status="active"):
+            return {
+                **self.payload(status=status, slug="my-form"),
+                "auth_context": "user",
+                "facility": str(self.facility.external_id),
+                "facility_organization": None,
+            }
+
+        # Outside governance: a personal form may go live without a publisher.
+        self.as_(doctor)
+        created = self.client.post(self.url, body(), format="json")
+        self.assertEqual(created.status_code, 200, created.content)
+        qid = created.json()["id"]
+        self.as_(other)
+        self.assertEqual(
+            self.client.put(self.detail(qid), body(), format="json").status_code, 403
+        )
+        self.as_(doctor)
+        res = self.client.put(self.detail(qid), body("draft"), format="json")
+        self.assertEqual(res.status_code, 200, res.content)
+        caps = reverse(
+            "vg_care_qgov-questionnaire-capabilities", kwargs={"external_id": qid}
+        )
+        self.assertFalse(self.client.get(caps).json()["governed"])
+        # An edit cannot move it into a governed context (the update spec has no auth_context).
+        self.client.put(
+            self.detail(qid),
+            {
+                **body(),
+                "auth_context": "facility_organization",
+                "facility_organization": str(self.dept.external_id),
+            },
+            format="json",
+        )
+        self.assertEqual(
+            Questionnaire.objects.get(external_id=qid).auth_context, "user"
+        )
+        # Without the permission (here, an editor of department forms): refused.
+        self.as_(self.publisher)
+        res = self.client.post(self.url, {**body(), "slug": "x-form"}, format="json")
+        self.assertEqual(res.status_code, 403)

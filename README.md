@@ -36,8 +36,12 @@ Enforced by a `pre_save` signal (`guard.py`) that learns the acting user from a 
 middleware (`context.py`, appended to `settings.MIDDLEWARE` in `ready()`). **Bypasses:**
 superusers; code with no HTTP request (management commands, Celery, shell); bulk
 `QuerySet.update()` and raw SQL. Publishers (any scope) may also PUT live questionnaires directly.
-Not covered: `instance`-level questionnaires (superuser-only in core) and the personal
-`user` context (needs core's Admin/Facility Admin roles, who are publishers).
+Not covered: `instance`-level questionnaires (superuser-only in core) and personal (`user`)
+forms. For personal forms the plug adds `vg_can_write_personal_questionnaire` (Doctor, Faculty,
+Admin, Facility Admin): core asks for `can_write_questionnaire` anywhere in the facility, which
+only Admin and Facility Admin hold. Core still lets only the creator change one, and
+`capabilities` returns `governed: false`, so the builder keeps its own Save. care_fe mounts them at
+`/facility/<id>/settings/my_questionnaires`.
 
 `QGovAccess` (an override of core's questionnaire authz) lets editors and publishers pass
 core's write checks and read questionnaires; it keeps core's org scoping.

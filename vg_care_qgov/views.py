@@ -355,6 +355,8 @@ class PublishViewSet(GenericViewSet):
         governed = questionnaire.auth_context in GOVERNED_CONTEXTS
         return Response(
             {
+                # Personal (and instance) forms are not governed: the builder keeps its Save.
+                "governed": governed,
                 "can_edit": governed and can_edit(request.user, questionnaire),
                 "can_publish": governed
                 and AuthorizationController.call(
