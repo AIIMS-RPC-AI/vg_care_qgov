@@ -11,6 +11,7 @@ from care.emr.models.questionnaire import (
     QuestionnaireFacilityOrganization,
     QuestionnaireResponse,
 )
+from care.security.permissions.base import PermissionController
 from care.utils.tests.base import CareAPITestBase
 from vg_care_qgov.models import QuestionnaireChangeRequest, QuestionnairePublication
 
@@ -178,6 +179,24 @@ class QGovTests(CareAPITestBase):
         )
         self.assertEqual(publication.published_by, self.publisher)
         self.assertEqual(self.client.post(url).status_code, 400)  # already live
+
+    def test_faculty_is_a_doctor_who_edits_and_publishes(self):
+        def holders(role_name):
+            return {
+                name
+                for name, p in PermissionController.get_permissions().items()
+                if any(r.name == role_name for r in p.roles)
+            }
+
+        doctor = holders("Doctor")
+        self.assertIn("can_cosign_clinical_record", doctor)  # plugs loaded earlier too
+        self.assertEqual(holders("Faculty"), doctor | {EDIT, PUBLISH})
+        # Department-scoped, like any role: publishes this department's draft only.
+        faculty = self.member("faculty", self.dept, sorted(holders("Faculty")))
+        qid = self.create(faculty).json()["id"]
+        url = reverse("vg_care_qgov-questionnaire-publish", kwargs={"external_id": qid})
+        self.as_(faculty)
+        self.assertEqual(self.client.post(url).status_code, 200)
 
     def test_capabilities_tell_the_builder_what_to_offer(self):
         qid = self.live()

@@ -7,8 +7,14 @@ questionnaires, only designated publishers make one (or a change to one) live.
 
 | Permission | Roles |
 | --- | --- |
-| `can_edit_questionnaire_draft` | Admin, Facility Admin, **Form Editor** |
-| `can_publish_questionnaire` | Admin, Facility Admin, **Form Publisher** |
+| `can_edit_questionnaire_draft` | Admin, Facility Admin, **Form Editor**, **Faculty** |
+| `can_publish_questionnaire` | Admin, Facility Admin, **Form Publisher**, **Faculty** |
+
+**Faculty** is a Doctor who also edits and publishes forms: it gets every permission Doctor has
+(core and plugs loaded before this one) plus the two above. It exists because core allows one
+membership per user per department, so Doctor and Form Publisher can't be held side by side.
+`vg_care_sso` gives it to doctors whose `designation` is a Professor grade
+(`SSO_DESIGNATION_ROLE_MAP`).
 
 Form Editor and Form Publisher are new roles (also able to read questionnaires). Assign them
 per facility organization like any role: a department editor holds Form Editor in the

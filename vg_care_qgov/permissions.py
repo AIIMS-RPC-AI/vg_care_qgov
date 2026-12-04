@@ -18,6 +18,7 @@ from care.security.permissions.constants import Permission, PermissionContext
 from care.security.permissions.questionnaire import QuestionnairePermissions
 from care.security.roles.role import (
     ADMIN_ROLE,
+    DOCTOR_ROLE,
     FACILITY_ADMIN_ROLE,
     Role,
     RoleContext,
@@ -35,19 +36,28 @@ FORM_PUBLISHER_ROLE = Role(
     contexts=[RoleContext.FACILITY],
 )
 
+# One role per department (core allows a single membership), so faculty can't hold Doctor and
+# Form Publisher side by side. Faculty = every Doctor permission + edit + publish; vg_care_sso
+# gives it to doctors whose designation is a Professor grade (SSO_DESIGNATION_ROLE_MAP).
+FACULTY_ROLE = Role(
+    name="Faculty",
+    description="A doctor who also edits and publishes their departments' questionnaires",
+    contexts=[RoleContext.FACILITY],
+)
+
 
 class QGovPermissions(enum.Enum):
     can_edit_questionnaire_draft = Permission(
         "Can Edit Draft Questionnaires",
         "Create questionnaires as drafts, edit drafts, and submit change requests for live ones",
         PermissionContext.QUESTIONNAIRE,
-        [ADMIN_ROLE, FACILITY_ADMIN_ROLE, FORM_EDITOR_ROLE],
+        [ADMIN_ROLE, FACILITY_ADMIN_ROLE, FORM_EDITOR_ROLE, FACULTY_ROLE],
     )
     can_publish_questionnaire = Permission(
         "Can Publish Questionnaires",
         "Make a questionnaire live and approve or reject change requests",
         PermissionContext.QUESTIONNAIRE,
-        [ADMIN_ROLE, FACILITY_ADMIN_ROLE, FORM_PUBLISHER_ROLE],
+        [ADMIN_ROLE, FACILITY_ADMIN_ROLE, FORM_PUBLISHER_ROLE, FACULTY_ROLE],
     )
 
 
@@ -132,7 +142,23 @@ class QGovAccess(QuestionnaireAccess):
         return orgs, root_facilities
 
 
+def grant_doctor_permissions_to_faculty():
+    """Add Faculty wherever Doctor is listed: core and every plug registered so far (plugs load
+    in order, so a plug listed after this one that grants Doctor must call this again)."""
+    for handler in (
+        PermissionController.internal_permission_handlers
+        + PermissionController.override_permission_handlers
+    ):
+        for permission in handler:
+            roles = permission.value.roles
+            names = {r.name for r in roles}
+            if DOCTOR_ROLE.name in names and FACULTY_ROLE.name not in names:
+                roles.append(FACULTY_ROLE)
+
+
 PermissionController.register_permission_handler(QGovPermissions)
+grant_doctor_permissions_to_faculty()
 RoleController.register_role(FORM_EDITOR_ROLE)
 RoleController.register_role(FORM_PUBLISHER_ROLE)
+RoleController.register_role(FACULTY_ROLE)
 AuthorizationController.register_override_controller(QGovAccess)
