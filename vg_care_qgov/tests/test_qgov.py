@@ -434,6 +434,27 @@ class QGovTests(CareAPITestBase):
             [self.other_dept.id],
         )
 
+    def test_link_guard_reads_the_locked_status_not_a_stale_copy(self):
+        # Review finding 3: a form published after the caller loaded it is still guarded.
+        from types import SimpleNamespace
+
+        from vg_care_qgov import context
+        from vg_care_qgov.guard import ChangeRequestRequired
+
+        editor = self.member(
+            "root_editor", self.facility.default_internal_organization, [EDIT]
+        )
+        stale = self.facility_form("draft")
+        Questionnaire.objects.filter(pk=stale.pk).update(status="active")
+        token = context._request.set(SimpleNamespace(user=editor))  # noqa: SLF001
+        try:
+            with self.assertRaises(ChangeRequestRequired):
+                QuestionnaireFacilityOrganization.objects.create(
+                    questionnaire=stale, organization=self.dept
+                )
+        finally:
+            context._request.reset(token)  # noqa: SLF001
+
     def test_links_of_a_draft_facility_form_stay_open_to_an_editor(self):
         editor = self.member(
             "root_editor", self.facility.default_internal_organization, [EDIT]

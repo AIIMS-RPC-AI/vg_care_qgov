@@ -18,6 +18,7 @@ and org-cache refreshes are not checked. Bulk QuerySet.update() and raw SQL bypa
 Cost: one indexed lookup per guarded save.
 """
 
+from django.db import transaction
 from django.db.models.signals import pre_delete, pre_save
 from rest_framework.exceptions import APIException, PermissionDenied
 
@@ -83,9 +84,19 @@ def check_link_change(sender, instance, **kwargs):
     if (
         user is None
         or user.is_superuser
-        or questionnaire.status != "active"
         or questionnaire.auth_context not in GOVERNED_CONTEXTS
     ):
+        return
+    # Read the status under the row lock publishing takes (review finding 3), not from the
+    # possibly stale in-memory form. Inside the caller's transaction the lock lasts until it ends.
+    with transaction.atomic():
+        status = (
+            Questionnaire.objects.select_for_update()
+            .filter(pk=questionnaire.pk)
+            .values_list("status", flat=True)
+            .first()
+        )
+    if status != "active":
         return
     if not AuthorizationController.call(
         "can_publish_questionnaire", user, questionnaire
